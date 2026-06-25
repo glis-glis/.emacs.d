@@ -297,6 +297,9 @@
   :config
   (add-hook 'racket-mode-hook #'racket-xp-mode))
 
+(use-package janet-mode
+  :straight t)
+
 
 (provide 'packages)
 ;;; packages.el ends here
