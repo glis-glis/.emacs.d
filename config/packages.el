@@ -111,6 +111,12 @@
   :delight
   :init (global-evil-matchit-mode 1))
 
+;; Surround selected text with (), {}, [], "", ...
+(use-package evil-surround
+  :straight t
+  :config
+  (global-evil-surround-mode 1))
+
 ;; Do redu correctly
 (use-package undo-fu
   :straight t
