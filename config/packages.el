@@ -412,6 +412,37 @@
   :config
   (setq python-shell-interpreter "python3"))
 
+(use-package vterm
+  :straight t
+  :init
+  (setq vterm-always-compile-module t
+        vterm-shell "/bin/zsh")   ;; adjust to your shell
+  :config
+  ;; follow the buffer's working directory into the terminal
+  (setq vterm-kill-buffer-on-exit t))
+
+;; Re-read files changed on disk (Claude Code, git checkout, anything)
+(global-auto-revert-mode 1)
+(setq auto-revert-interval 1        ;; only matters where no file notifications
+      auto-revert-verbose nil       ;; don't echo every revert
+      global-auto-revert-non-file-buffers t)  ;; dired buffers too
+
+;; Show VCS hunks in the fringe so you see what changed, git-style
+(use-package diff-hl
+  :straight t
+  :init
+  (setq diff-hl-side 'left)
+  :hook
+  ((prog-mode . diff-hl-mode)
+   (text-mode . diff-hl-mode)
+   (magit-post-refresh . diff-hl-magit-post-refresh))
+  :config
+  (diff-hl-flydiff-mode 1))         ;; updates as you type/change
+
+(use-package magit
+  :straight t
+  :general
+  ("<leader>gs" 'magit-status))
 
 (provide 'packages)
 ;;; packages.el ends here
