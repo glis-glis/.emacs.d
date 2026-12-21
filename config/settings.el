@@ -1,4 +1,4 @@
-;;; settings.el --- Global Settings for emacs
+;;; settings.el --- Global Settings for emacs -*- lexical-binding: t; -*-
 ;;; Commentary:
 
 ;; Copyright (C) 2021 Andreas Füglistaler
@@ -17,6 +17,10 @@
 (which-function-mode 1)              ;; Show name of function
 (global-display-line-numbers-mode 1) ;; Show line numbers
 
+;; make sure the backup/auto-save directory exists before Emacs
+;; tries to write into it (saving errors if the directory is missing).
+(make-directory (expand-file-name "~/.emacs.d/.saves") t)
+
 ;; Set some variables
 (setq column-number-indicator-zero-based nil ;; Start columns at 1
       inhibit-startup-screen t               ;; No startup screen
@@ -29,9 +33,9 @@
       `(("." . "~/.emacs.d/.saves"))
 
       auto-save-file-name-transforms         ;; Transform backup-file-names
-      `((".*" , "~/.emacs.d/.saves/" t))
+      `((".*" ,"~/.emacs.d/.saves/" t))
 
-      custom-file "~/.emacs.d/custom.el")   ;; Don't overwrite this init file
+      custom-file "~/.emacs.d/custom.el")    ;; Don't overwrite this init file
 
 (put 'narrow-to-region 'disabled nil)       ;; Enable narrowing
 (load custom-file 'noerror)                 ;; load custom-file as defined above
@@ -43,14 +47,12 @@
               c-basic-offset 4         ;; 4 spaces (1 tab)
               c-default-style "linux"  ;; Better than GNU
 
-              display-line-numbers 'visual ;;
               display-line-numbers-widen t
               display-line-numbers-current-absolute t)
 
 ;; Hooks
 (add-hook 'prog-mode-hook #'outline-minor-mode)     ;; Folding
 (add-hook 'prog-mode-hook 'imenu-add-menubar-index) ;; Jump to functions in menu
-(add-hook 'prog-mode-hook 'imenu-add-menubar-index) ;; Jump to function names
 (add-hook 'lisp-mode-hook
           (lambda () (setq indent-tabs-mode nil)))  ;; Spaces for lisp
 (add-hook 'emacs-lisp-mode-hook

@@ -1,4 +1,4 @@
-;;; packages.el --- Load packages
+;;; packages.el --- Load packages -*- lexical-binding: t; -*-
 ;;; Commentary:
 
 ;; Copyright (C) 2021 Andreas Füglistaler
@@ -43,6 +43,99 @@
 ;; Needed for key bindings
 (use-package general
   :straight t)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;; REPL and eval helpers (R, Python, Janet)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;
+;; These are only thin dispatchers. The real work is done by the language
+;; packages' own commands:
+;;   R      -> ess-eval-line / ess-eval-region / ess-eval-buffer
+;;   Python -> python-shell-send-statement (line) / -region / -buffer
+;;   Janet  -> no built-in inferior REPL in janet-mode, hence the small
+;;             comint wrapper below (ajrepl / ajnc are third-party alternatives)
+;;
+(require 'subr-x)
+
+(defvar my/janet-repl-buffer-name "*janet-repl*"
+  "Name of the Janet REPL buffer.")
+
+(defun my/janet-repl ()
+  "Start a Janet REPL in a comint buffer and switch to it."
+  (interactive)
+  (require 'comint)
+  (let ((buf (get-buffer-create my/janet-repl-buffer-name)))
+    (unless (comint-check-proc buf)
+      (with-current-buffer buf
+        (make-comint-in-buffer "janet" buf "janet" nil "-s")
+        (comint-mode)
+        (setq-local comint-prompt-regexp "^janet:[0-9]+:> ")
+        (setq-local comint-input-ignoredups t)
+        (setq-local comint-prompt-read-only t)
+        (setq-local comint-process-echoes nil)))
+    (pop-to-buffer buf)))
+
+(defun my/janet-send-string (string)
+  "Send STRING to the Janet REPL, starting it if necessary."
+  (unless (comint-check-proc my/janet-repl-buffer-name)
+    (my/janet-repl))
+  (comint-send-string (get-buffer-process my/janet-repl-buffer-name)
+                      (concat string "\n")))
+
+(defun my/eval-line ()
+  "Send the current line, or active region, to the REPL for this buffer."
+  (interactive)
+  (cond
+   ((derived-mode-p 'ess-mode)
+    (if (use-region-p)
+        (ess-eval-region (region-beginning) (region-end))
+      (ess-eval-line)))
+   ((derived-mode-p 'python-mode)
+    (unless (python-shell-get-process) (run-python))
+    (cond
+     ((use-region-p) (python-shell-send-region (region-beginning) (region-end)))
+     ((fboundp 'python-shell-send-statement) (python-shell-send-statement))
+     (t (python-shell-send-region (line-beginning-position) (line-end-position)))))
+   ((derived-mode-p 'janet-mode)
+    (my/janet-send-string
+     (if (use-region-p)
+         (buffer-substring-no-properties (region-beginning) (region-end))
+       (string-trim (thing-at-point 'line t)))))
+   (t (user-error "No REPL eval defined for this buffer"))))
+
+(defun my/eval-buffer ()
+  "Send the whole buffer to the REPL for this buffer."
+  (interactive)
+  (cond
+   ((derived-mode-p 'ess-mode) (ess-eval-buffer))
+   ((derived-mode-p 'python-mode)
+    (unless (python-shell-get-process) (run-python))
+    (python-shell-send-buffer))
+   ((derived-mode-p 'janet-mode)
+    (my/janet-send-string
+     (buffer-substring-no-properties (point-min) (point-max))))
+   (t (user-error "No REPL eval defined for this buffer"))))
+
+(defun my/open-repl ()
+  "Switch to (or start) the REPL for the current buffer's language."
+  (interactive)
+  (cond
+   ((derived-mode-p 'ess-mode)
+    (condition-case nil
+        (ess-switch-to-inferior-or-script-buffer)
+      (error (call-interactively #'R))))
+   ((derived-mode-p 'python-mode)
+    (let ((proc (python-shell-get-process)))
+      (if proc (pop-to-buffer (process-buffer proc)) (run-python))))
+   ((derived-mode-p 'janet-mode) (my/janet-repl))
+   (t (user-error "No REPL defined for this buffer"))))
+
+;; RStudio-style keys: C-RET = line/region, C-S-RET = buffer.
+;; GUI only: a terminal cannot send C-RET (it looks like RET).
+(general-define-key
+ :states '(normal insert emacs visual)
+ "<C-return>"   #'my/eval-line
+ "<C-S-return>" #'my/eval-buffer)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;; Vim imitation
@@ -90,7 +183,8 @@
 
    "<leader>i" 'imenu
    "<leader>s" 'ff-find-other-file
-   "<leader>c" 'recompile)
+   "<leader>c" 'recompile
+   "<leader>R" #'my/open-repl)
   (:states 'motion
    "gb" 'pop-global-mark))
 
@@ -101,7 +195,7 @@
   :custom
   (evil-collection-setup-minibuffer t)
   (evil-collection-want-unimpaired-p nil)
-  :init
+  :config
   (evil-collection-init))
 
 ;; Jump from opening keyword to closing keyword
@@ -109,7 +203,8 @@
   :after evil
   :straight t
   :delight
-  :init (global-evil-matchit-mode 1))
+  :config
+  (global-evil-matchit-mode 1))
 
 ;; Surround selected text with (), {}, [], "", ...
 (use-package evil-surround
@@ -134,7 +229,7 @@
 ;; Color theme
 (use-package eclipse-theme
   :straight t
-  :init
+  :config
   (load-theme 'eclipse t)
   (set-face-italic 'font-lock-comment-face t))
 
@@ -162,13 +257,17 @@
                 company-idle-delay 0              ;; No delay
                 company-minimum-prefix-length 2)  ;; Start after 2 characters
 
-  (add-to-list 'company-backends 'company-math-symbols-unicode)
-  (add-to-list 'company-backends 'company-latex-commands)
-
   :general
   (company-active-map
    "<tab>" 'company-complete-common-or-cycle ;; cycle with tab
    "<backtab>" 'company-select-previous))
+
+(use-package company-math
+  :straight t
+  :after company
+  :config
+  (add-to-list 'company-backends 'company-math-symbols-unicode)
+  (add-to-list 'company-backends 'company-latex-commands))
 
 ;; Minibuffer completion
 (use-package ivy
@@ -176,11 +275,9 @@
   :delight
 
   :config
+  (ivy-mode 1)
   (setq ivy-count-format "%d/%d ")
 
-  :init
-  (ivy-mode 1)
-  
   :general
   ("<leader>b" 'ivy-switch-buffer))
 
@@ -194,7 +291,7 @@
 (use-package counsel
   :straight t
   :delight
-  :init
+  :config
   (counsel-mode 1)
   :general
   ("<leader>e" 'counsel-find-file
@@ -204,7 +301,6 @@
 
 (use-package treemacs
   :straight t
-  :init
   :config
   (define-key treemacs-mode-map [mouse-1] #'treemacs-single-click-expand-action)
   (treemacs-follow-mode t)
@@ -224,7 +320,7 @@
 (use-package flycheck
   :straight t
   :delight
-  :init
+  :config
   (global-flycheck-mode)
   :general
   ("<leader>n" 'flycheck-next-error
@@ -236,10 +332,9 @@
 
 ;; Dlang run unittests
 (use-package flycheck-d-unittest
-  :after flycheck
-  :after d-mode
+  :after (flycheck d-mode)
   :straight t
-  :init
+  :config
   (setup-flycheck-d-unittest))
 
 ;; Lua
@@ -248,18 +343,16 @@
 
 ;; Raku
 (use-package raku-mode
-  :ensure t
   :defer t
   :straight t)
 
 ;; Lsp mode
 (use-package lsp-mode
   :straight t
-  :bind
-  (:map lsp-mode-map
-        ("<leader> r" . lsp-rename)
-        ("<leader> a" . lsp-execute-code-action)
-        ("<leader> -" . lsp-find-references))
+  :general
+  ("<leader>r" #'lsp-rename
+   "<leader>a" #'lsp-execute-code-action
+   "<leader>-" #'lsp-find-references)
   :config
   (add-hook 'c-mode-common-hook #'lsp)
   (add-hook 'd-mode-hook  #'lsp)
@@ -287,7 +380,6 @@
   :straight t)
 
 (use-package markdown-mode
-  :ensure t
   :commands (markdown-mode gfm-mode)
   :mode (("README\\.md\\'" . gfm-mode))
   :init (setq markdown-command "/usr/bin/multimarkdown"))
@@ -299,12 +391,26 @@
             (lambda ()
               (remove-hook 'pre-redisplay-functions
                            #'racket-xp-pre-redisplay
-			               t)))
+                           t)))
   :config
   (add-hook 'racket-mode-hook #'racket-xp-mode))
 
+;; Janet
 (use-package janet-mode
   :straight t)
+
+;; R
+(use-package ess
+  :straight t
+  :config
+  (setq ess-indent-with-fancy-comments nil))
+
+;; Python (built-in python.el; REPL started on first eval)
+(use-package python
+  :straight nil
+  :ensure nil
+  :config
+  (setq python-shell-interpreter "python3"))
 
 
 (provide 'packages)
