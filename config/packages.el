@@ -130,6 +130,17 @@
    ((derived-mode-p 'janet-mode) (my/janet-repl))
    (t (user-error "No REPL defined for this buffer"))))
 
+(defun my/evil-surround-visual (char)
+  "Surround the visual selection using the pair registered for CHAR."
+  (require 'evil-surround)
+  (evil-surround-region (region-beginning) (region-end) 'inclusive char)
+  (evil-exit-visual-state))
+
+(defun my/evil-wrap-paren ()   (interactive) (my/evil-surround-visual ?\())
+(defun my/evil-wrap-brace ()   (interactive) (my/evil-surround-visual ?\{))
+(defun my/evil-wrap-bracket () (interactive) (my/evil-surround-visual ?\[))
+(defun my/evil-wrap-angle ()   (interactive) (my/evil-surround-visual ?<))
+
 ;; RStudio-style keys: C-RET = line/region, C-S-RET = buffer.
 ;; GUI only: a terminal cannot send C-RET (it looks like RET).
 (general-define-key
@@ -183,7 +194,8 @@
 
    "<leader>i" 'imenu
    "<leader>s" 'ff-find-other-file
-   "<leader>c" 'recompile
+   "<leader>c" #'my/ninja-compile
+   "<leader>C" #'recompile
    "<leader>R" #'my/open-repl)
   (:states 'motion
    "gb" 'pop-global-mark))
@@ -210,7 +222,35 @@
 (use-package evil-surround
   :straight t
   :config
-  (global-evil-surround-mode 1))
+  (global-evil-surround-mode 1)
+  (setq-default evil-surround-pairs-alist
+                (append '((?\( . ("(" . ")"))
+                          (?\[ . ("[" . "]"))
+                          (?\{ . ("{" . "}"))
+                          (?< . ("<" . ">")))
+                        evil-surround-pairs-alist))
+  (general-define-key
+   :states 'visual
+   "(" #'my/evil-wrap-paren
+   "{" #'my/evil-wrap-brace
+   "[" #'my/evil-wrap-bracket
+   "<" #'my/evil-wrap-angle))
+
+(defun my/ninja-build-dir ()
+  "Return the directory holding build.ninja for the current buffer, or nil.
+Looks for build.ninja in the current tree, then for build/build.ninja
+in a parent (the usual out-of-tree layout)."
+  (or (locate-dominating-file default-directory "build.ninja")
+      (let ((root (locate-dominating-file default-directory "build/build.ninja")))
+        (and root (expand-file-name "build/" root)))))
+
+(defun my/ninja-compile ()
+  "Compile the current project with ninja."
+  (interactive)
+  (let ((dir (my/ninja-build-dir)))
+    (unless dir
+      (user-error "No build.ninja found above %s" default-directory))
+    (compile (format "ninja -C %s" (shell-quote-argument dir)))))
 
 ;; Do redu correctly
 (use-package undo-fu
@@ -412,14 +452,12 @@
   :config
   (setq python-shell-interpreter "python3"))
 
-(use-package vterm
+(use-package eat
   :straight t
-  :init
-  (setq vterm-always-compile-module t
-        vterm-shell "/bin/zsh")   ;; adjust to your shell
-  :config
-  ;; follow the buffer's working directory into the terminal
-  (setq vterm-kill-buffer-on-exit t))
+  :custom
+  (eat-kill-buffer-on-exit t)
+  :general
+    ("<leader>E" #'eat-other-window)   )
 
 ;; Re-read files changed on disk (Claude Code, git checkout, anything)
 (global-auto-revert-mode 1)
@@ -442,7 +480,7 @@
 (use-package magit
   :straight t
   :general
-  ("<leader>gs" 'magit-status))
+  ("<leader>G" 'magit-status))
 
 (provide 'packages)
 ;;; packages.el ends here
